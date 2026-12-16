@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { differenceInMilliseconds, isPast } from "date-fns";
 
@@ -17,10 +17,7 @@ export function WithinTimeRange({ start, end, children }: Props) {
 WithinTimeRange.displayName = "WithinTimeRange";
 
 export function useIsAfter(time?: Date) {
-  const isAfter = useCallback(() => time && isPast(time), [time]);
-
-  const [value, setValue] = useState(isAfter);
-  const refresh = useCallback(() => setValue(isAfter()), [isAfter]);
+  const [value, setValue] = useState(() => (time ? isPast(time) : undefined));
 
   useEffect(() => {
     if (!time) {
@@ -28,18 +25,23 @@ export function useIsAfter(time?: Date) {
       return;
     }
 
-    const diff = differenceInMilliseconds(time, Date.now());
-    setValue(diff < 0);
-    if (diff < 0) return;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timeout);
+      const diff = differenceInMilliseconds(time, Date.now());
+      setValue(diff < 0);
+      if (diff >= 0) {
+        timeout = setTimeout(check, Math.min(diff + 50, 2_147_483_647));
+      }
+    };
 
-    const timeout = setTimeout(refresh, diff + 5);
-    return () => clearTimeout(timeout);
-  }, [time, refresh]);
-
-  useEffect(() => {
-    window.addEventListener("visibilitychange", refresh);
-    return () => window.removeEventListener("visibilitychange", refresh);
-  }, [refresh]);
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [time]);
 
   return value;
 }
